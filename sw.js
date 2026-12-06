@@ -1,60 +1,71 @@
-/* 人情账本 · Service Worker（GitHub Pages / https 环境） */
-const VERSION = 'ledger-v2.0.0';
+﻿/* 人情账本 · Service Worker
+   部署在 GitHub Pages（https）下，缓存全部资源实现离线可用 */
+const VERSION = 'ledger-v2.0.1';
 const CACHE = 'ledger-' + VERSION;
 
 const PRECACHE = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './icons/icon-180.png',
-  './icons/icon-192.png'
+  './icon-192.png',
+  './icon-512.png'
 ];
 
-self.addEventListener('install', (event) => {
+/* 安装：预缓存（单个失败不阻塞） */
+self.addEventListener('install', function (event) {
   event.waitUntil(
-    caches.open(CACHE)
-      .then((cache) => Promise.all(
-        PRECACHE.map((u) => cache.add(u).catch(() => null))
-      ))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE).then(function (cache) {
+      return Promise.all(PRECACHE.map(function (u) {
+        return cache.add(u).catch(function () { return null; });
+      }));
+    }).then(function () { return self.skipWaiting(); })
   );
 });
 
-self.addEventListener('activate', (event) => {
+/* 激活：清掉旧版本缓存 */
+self.addEventListener('activate', function (event) {
   event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(
-        keys.filter((k) => k.startsWith('ledger-') && k !== CACHE).map((k) => caches.delete(k))
-      ))
-      .then(() => self.clients.claim())
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.map(function (k) {
+        if (k.indexOf('ledger-') === 0 && k !== CACHE) return caches.delete(k);
+        return null;
+      }));
+    }).then(function () { return self.clients.claim(); })
   );
 });
 
-self.addEventListener('fetch', (event) => {
-  const req = event.request;
+/* 请求：同源 GET 全走缓存优先 */
+self.addEventListener('fetch', function (event) {
+  var req = event.request;
   if (req.method !== 'GET') return;
 
-  const url = new URL(req.url);
+  var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  /* 导航请求：网络优先，断网回落缓存 */
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).then((resp) => {
-        const copy = resp.clone();
-        caches.open(CACHE).then((c) => c.put('./index.html', copy)).catch(() => {});
+      fetch(req).then(function (resp) {
+        var copy = resp.clone();
+        caches.open(CACHE).then(function (c) { c.put('./index.html', copy); }).catch(function () {});
         return resp;
-      }).catch(() => caches.match('./index.html').then((hit) => hit || caches.match('./')))
+      }).catch(function () {
+        return caches.match('./index.html').then(function (hit) {
+          return hit || caches.match('./');
+        });
+      })
     );
     return;
   }
 
+  /* 静态资源：缓存优先 */
   event.respondWith(
-    caches.match(req).then((hit) => {
+    caches.match(req).then(function (hit) {
       if (hit) return hit;
-      return fetch(req).then((resp) => {
+      return fetch(req).then(function (resp) {
         if (resp && resp.status === 200 && resp.type === 'basic') {
-          const copy = resp.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          var copy = resp.clone();
+          caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
         }
         return resp;
       });
@@ -62,6 +73,6 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-self.addEventListener('message', (event) => {
+self.addEventListener('message', function (event) {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
 });
